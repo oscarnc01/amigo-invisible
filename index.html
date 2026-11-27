@@ -16,8 +16,9 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     color:#fff; background: linear-gradient(150deg, var(--rojo), var(--rojo2));
     display:flex; align-items:center; justify-content:center; text-align:center;
-    overflow:hidden; padding: 24px;
+    overflow-x:hidden; padding: 24px; min-height:100%;
   }
+  body.largo { align-items:flex-start; }
   .nieve { position:fixed; inset:0; pointer-events:none; }
   .nieve i { position:absolute; top:-10px; width:8px; height:8px; border-radius:50%; background:#fff; opacity:.5;
              animation: caer linear infinite; }
@@ -39,6 +40,21 @@
   .datos { display:flex; flex-direction:column; gap:6px; margin-top:6px; font-size:1.05rem; }
   .pie { margin-top: 22px; font-size:.9rem; opacity:.75; }
   .oculto { display:none; }
+  .listas { margin-top: 22px; text-align:left; display:flex; flex-direction:column; gap:14px; }
+  .caja { background: rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.22); border-radius:18px; padding:16px; }
+  .caja h2 { font-size:1.05rem; margin-bottom:8px; }
+  .texto-lista { white-space: pre-wrap; line-height:1.45; word-break: break-word; }
+  .vacia { opacity:.7; font-style: italic; }
+  .fecha { font-size:.8rem; opacity:.65; margin-top:6px; }
+  textarea { width:100%; min-height:120px; border-radius:12px; border:0; padding:12px; font: inherit; font-size:1rem;
+             color:#222; background:#fff; resize: vertical; }
+  .fila { display:flex; align-items:center; gap:12px; margin-top:10px; }
+  .fila .boton { margin-top:0; padding:10px 22px; font-size:.95rem; }
+  .estado { font-size:.9rem; opacity:.85; }
+  details.caja summary { cursor:pointer; font-weight:700; }
+  .otro { margin-top:12px; padding-top:12px; border-top:1px solid rgba(255,255,255,.18); }
+  .otro strong { display:block; margin-bottom:4px; }
+  a { color: var(--oro); }
   .confeti { position:fixed; top:-12px; width:10px; height:14px; pointer-events:none; animation: confeti 2.6s ease-in forwards; }
   @keyframes confeti { to { transform: translateY(110vh) rotate(720deg); } }
 </style>
@@ -59,6 +75,26 @@
       <p id="teToca">Te ha tocado regalar a…</p>
       <div class="nombre" id="nombre"></div>
       <div class="datos" id="datos"></div>
+    </div>
+    <div class="listas oculto" id="listas">
+      <div class="caja">
+        <h2 id="tituloSuLista">🎁 Su lista de deseos</h2>
+        <div id="suLista" class="texto-lista vacia">Cargando…</div>
+        <div id="suFecha" class="fecha"></div>
+      </div>
+      <div class="caja">
+        <h2>✍️ Tu lista de deseos</h2>
+        <p style="font-size:.9rem; margin-bottom:10px">Escribe lo que te gustaría recibir. La verá todo el grupo (pero nadie sabrá quién te regala).</p>
+        <textarea id="miLista" maxlength="3000" placeholder="Por ejemplo: un libro de cocina, calcetines divertidos, talla M…"></textarea>
+        <div class="fila">
+          <button class="boton" id="guardar" type="button">Guardar</button>
+          <span class="estado" id="estado"></span>
+        </div>
+      </div>
+      <details class="caja" id="cajaOtros">
+        <summary>👀 Listas del resto del grupo</summary>
+        <div id="otros"></div>
+      </details>
     </div>
     <p class="pie">🤫 ¡No se lo digas a nadie! Puedes volver a abrir el enlace cuando quieras.</p>
   </section>
@@ -83,6 +119,73 @@
     e.style.animationDuration = (6 + Math.random() * 8) + "s";
     e.style.animationDelay = (-Math.random() * 14) + "s";
     $("nieve").appendChild(e);
+  }
+
+  // Supabase (clave pública «anon»: solo permite llamar a las funciones de las listas).
+  const SUPA_URL = "https://qduunombdnbxggzwxsvk.supabase.co";
+  const SUPA_KEY = "sb_publishable_qReiXZECina6i07cLIAkDQ_n6PvRYP_";
+
+  async function rpc(nombre, datos) {
+    const r = await fetch(`${SUPA_URL}/rest/v1/rpc/${nombre}`, {
+      method: "POST",
+      headers: Object.assign({ "Content-Type": "application/json", apikey: SUPA_KEY },
+                             SUPA_KEY.startsWith("sb_") ? {} : { Authorization: `Bearer ${SUPA_KEY}` }),
+      body: JSON.stringify(datos)
+    });
+    if (!r.ok) throw new Error(await r.text());
+    const t = await r.text();
+    return t ? JSON.parse(t) : null;
+  }
+
+  const fechaCorta = iso => new Date(iso).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+  function pintarTexto(el, texto, vacio) {
+    el.textContent = texto && texto.trim() ? texto : vacio;
+    el.classList.toggle("vacia", !(texto && texto.trim()));
+    // enlaces clicables
+    if (texto && texto.trim()) {
+      el.innerHTML = el.innerHTML.replace(/(https?:\/\/[^\s<>"']+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+    }
+  }
+
+  async function cargarListas(d) {
+    let filas;
+    try { filas = await rpc("ai_leer", { p_sorteo: d.s }); }
+    catch (e) { $("suLista").textContent = "No se han podido cargar las listas. Vuelve a abrir el enlace más tarde."; return; }
+    const suya = filas.find(f => f.persona === d.a);
+    const mia = filas.find(f => f.persona === d.i);
+    $("tituloSuLista").textContent = `🎁 Lista de deseos de ${d.r}`;
+    pintarTexto($("suLista"), suya && suya.lista, `${d.r} aún no ha escrito su lista. Vuelve a abrir este enlace más adelante.`);
+    $("suFecha").textContent = suya && suya.actualizado ? "Actualizada el " + fechaCorta(suya.actualizado) : "";
+    if (mia && document.activeElement !== $("miLista")) $("miLista").value = mia.lista || "";
+    const otros = $("otros");
+    otros.innerHTML = "";
+    filas.filter(f => f.persona !== d.a && f.persona !== d.i).forEach(f => {
+      const div = document.createElement("div"); div.className = "otro";
+      const n = document.createElement("strong"); n.textContent = f.nombre;
+      const t = document.createElement("div"); t.className = "texto-lista";
+      pintarTexto(t, f.lista, "Aún no ha escrito nada.");
+      div.append(n, t); otros.appendChild(div);
+    });
+    if (!otros.children.length) $("cajaOtros").classList.add("oculto");
+  }
+
+  function activarListas(d) {
+    if (!d.s || !d.i || !d.t || SUPA_URL.startsWith("_")) return;
+    $("listas").classList.remove("oculto");
+    document.body.classList.add("largo");
+    cargarListas(d);
+    $("guardar").addEventListener("click", async () => {
+      $("guardar").disabled = true;
+      $("estado").textContent = "Guardando…";
+      try {
+        await rpc("ai_guardar", { p_sorteo: d.s, p_persona: d.i, p_clave: d.t, p_lista: $("miLista").value });
+        $("estado").textContent = "Guardada ✓";
+      } catch (e) {
+        $("estado").textContent = "No se ha podido guardar. Inténtalo otra vez.";
+      }
+      $("guardar").disabled = false;
+    });
   }
 
   function b64url(s) {
@@ -136,7 +239,7 @@
       abierto = true;
       $("regalo").classList.add("agitar");
       if (navigator.vibrate) navigator.vibrate(60);
-      setTimeout(() => { mostrar("resultado"); confeti(); }, 1000);
+      setTimeout(() => { mostrar("resultado"); confeti(); activarListas(d); }, 1000);
     });
   }
 
