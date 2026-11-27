@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Amigo invisible</title>
+<meta property="og:title" content="🎁 Tu amigo invisible">
+<meta property="og:description" content="Ábrelo cuando nadie mire. Solo tú verás a quién te ha tocado.">
+<style>
+  :root { --rojo:#b3141f; --rojo2:#6e0711; --verde:#1a8552; --oro:#ffcc40; }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color:#fff; background: linear-gradient(150deg, var(--rojo), var(--rojo2));
+    display:flex; align-items:center; justify-content:center; text-align:center;
+    overflow:hidden; padding: 24px;
+  }
+  .nieve { position:fixed; inset:0; pointer-events:none; }
+  .nieve i { position:absolute; top:-10px; width:8px; height:8px; border-radius:50%; background:#fff; opacity:.5;
+             animation: caer linear infinite; }
+  @keyframes caer { to { transform: translateY(110vh); } }
+  main { position:relative; max-width:420px; width:100%; }
+  h1 { font-size: 1.6rem; font-weight:800; margin-bottom:.4rem; }
+  p { opacity:.88; line-height:1.4; }
+  .regalo { font-size: 130px; margin: 28px 0 18px; cursor:pointer; display:inline-block; user-select:none;
+            animation: latido 1.2s ease-in-out infinite; filter: drop-shadow(0 12px 18px rgba(0,0,0,.35)); }
+  @keyframes latido { 50% { transform: scale(1.08) rotate(-4deg); } }
+  .agitar { animation: agitar .5s ease-in-out 2 !important; }
+  @keyframes agitar { 25%{transform:rotate(-14deg)} 75%{transform:rotate(14deg)} }
+  .boton { margin-top: 22px; display:inline-block; background:#fff; color:var(--rojo); font-weight:700; font-size:1.05rem;
+           border:0; border-radius:999px; padding:14px 28px; cursor:pointer; }
+  .tarjeta { background: rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.25); border-radius:24px; padding: 28px 20px; }
+  .nombre { font-size: clamp(2.2rem, 12vw, 3.6rem); font-weight:900; margin: 10px 0 18px; line-height:1.05; word-break: break-word;
+            color: var(--oro); text-shadow: 0 4px 16px rgba(0,0,0,.35); animation: aparecer .6s cubic-bezier(.2,1.6,.4,1); }
+  @keyframes aparecer { from { transform: scale(.3); opacity:0; } }
+  .datos { display:flex; flex-direction:column; gap:6px; margin-top:6px; font-size:1.05rem; }
+  .pie { margin-top: 22px; font-size:.9rem; opacity:.75; }
+  .oculto { display:none; }
+  .confeti { position:fixed; top:-12px; width:10px; height:14px; pointer-events:none; animation: confeti 2.6s ease-in forwards; }
+  @keyframes confeti { to { transform: translateY(110vh) rotate(720deg); } }
+</style>
+</head>
+<body>
+<div class="nieve" id="nieve"></div>
+<main>
+  <section id="inicio" class="oculto">
+    <h1 id="saludo">¡Hola!</h1>
+    <p id="intro">Ya está hecho el sorteo del amigo invisible.</p>
+    <div class="regalo" id="regalo" role="button" aria-label="Abrir el regalo">🎁</div>
+    <p><strong>Toca el regalo</strong> para descubrir a quién te ha tocado.<br>Asegúrate de que nadie mira la pantalla 🤫</p>
+    <p class="pie" id="noEres"></p>
+  </section>
+
+  <section id="resultado" class="oculto">
+    <div class="tarjeta">
+      <p id="teToca">Te ha tocado regalar a…</p>
+      <div class="nombre" id="nombre"></div>
+      <div class="datos" id="datos"></div>
+    </div>
+    <p class="pie">🤫 ¡No se lo digas a nadie! Puedes volver a abrir el enlace cuando quieras.</p>
+  </section>
+
+  <section id="error" class="oculto">
+    <div class="regalo" style="animation:none">🎄</div>
+    <h1>Enlace no válido</h1>
+    <p>Este enlace está incompleto. Pide a quien organiza el sorteo que te lo vuelva a enviar y ábrelo entero.</p>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const mostrar = id => ["inicio", "resultado", "error"].forEach(s => $(s).classList.toggle("oculto", s !== id));
+
+  // Nieve
+  for (let i = 0; i < 26; i++) {
+    const e = document.createElement("i");
+    e.style.left = (Math.random() * 100) + "vw";
+    e.style.width = e.style.height = (4 + Math.random() * 6) + "px";
+    e.style.animationDuration = (6 + Math.random() * 8) + "s";
+    e.style.animationDelay = (-Math.random() * 14) + "s";
+    $("nieve").appendChild(e);
+  }
+
+  function b64url(s) {
+    s = s.replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4) s += "=";
+    const bin = atob(s);
+    return Uint8Array.from(bin, c => c.charCodeAt(0));
+  }
+
+  // Formato: "1" + base64url( clave(16) | nonce(12) | cifrado | etiqueta(16) ), AES-128-GCM.
+  async function descifrar(h) {
+    if (!h || h[0] !== "1") throw new Error("versión");
+    const b = b64url(h.slice(1));
+    const clave = await crypto.subtle.importKey("raw", b.slice(0, 16), "AES-GCM", false, ["decrypt"]);
+    const claro = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(16, 28) }, clave, b.slice(28));
+    return JSON.parse(new TextDecoder().decode(claro));
+  }
+
+  function confeti() {
+    const colores = ["#ffcc40", "#ffffff", "#2bb673", "#ff6b6b", "#7fd3ff"];
+    for (let i = 0; i < 90; i++) {
+      const c = document.createElement("div");
+      c.className = "confeti";
+      c.style.left = (Math.random() * 100) + "vw";
+      c.style.background = colores[i % colores.length];
+      c.style.animationDelay = (Math.random() * 0.6) + "s";
+      c.style.animationDuration = (2 + Math.random() * 1.6) + "s";
+      document.body.appendChild(c);
+      setTimeout(() => c.remove(), 4500);
+    }
+  }
+
+  async function iniciar() {
+    let d;
+    try { d = await descifrar(location.hash.slice(1)); }
+    catch (e) { mostrar("error"); return; }
+
+    $("saludo").textContent = d.n ? `¡Hola, ${d.n}!` : "¡Hola!";
+    $("intro").textContent = d.g ? `Ya está hecho el sorteo del amigo invisible «${d.g}».` : "Ya está hecho el sorteo del amigo invisible.";
+    if (d.n) $("noEres").textContent = `¿No eres ${d.n}? Cierra esta página sin tocar el regalo.`;
+    $("teToca").textContent = d.n ? `${d.n}, te ha tocado regalar a…` : "Te ha tocado regalar a…";
+    $("nombre").textContent = d.r || "?";
+    const datos = $("datos");
+    if (d.p) { const x = document.createElement("div"); x.textContent = "💶 Presupuesto: " + d.p; datos.appendChild(x); }
+    if (d.f) { const x = document.createElement("div"); x.textContent = "📅 Entrega: " + d.f; datos.appendChild(x); }
+    mostrar("inicio");
+
+    let abierto = false;
+    $("regalo").addEventListener("click", () => {
+      if (abierto) return;
+      abierto = true;
+      $("regalo").classList.add("agitar");
+      if (navigator.vibrate) navigator.vibrate(60);
+      setTimeout(() => { mostrar("resultado"); confeti(); }, 1000);
+    });
+  }
+
+  if (!window.crypto || !crypto.subtle) { mostrar("error"); return; }
+  iniciar();
+})();
+</script>
+</body>
+</html>
