@@ -11,12 +11,12 @@
 <style>
   :root { --rojo:#b3141f; --rojo2:#6e0711; --verde:#1a8552; --oro:#ffcc40; }
   * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
-  html, body { height:100%; }
+  html { min-height:100%; }
   body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     color:#fff; background: linear-gradient(150deg, var(--rojo), var(--rojo2));
     display:flex; align-items:center; justify-content:center; text-align:center;
-    overflow-x:hidden; padding: 24px; min-height:100%;
+    overflow-x:hidden; padding: 24px; min-height:100vh; min-height:100dvh;
   }
   body.largo { align-items:flex-start; }
   .nieve { position:fixed; inset:0; pointer-events:none; }
@@ -55,6 +55,28 @@
   .otro { margin-top:12px; padding-top:12px; border-top:1px solid rgba(255,255,255,.18); }
   .otro strong { display:block; margin-bottom:4px; }
   a { color: var(--oro); }
+  .producto { background: rgba(0,0,0,.14); border-radius:14px; padding:12px; margin-top:10px; }
+  .pnombre { font-weight:800; font-size:1.05rem; margin-bottom:6px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px; }
+  .chip { background: rgba(255,255,255,.2); border-radius:999px; padding:3px 10px; font-size:.85rem; }
+  .chip.color { background: rgba(255,204,64,.25); }
+  .chips.editable .chip { background: rgba(255,255,255,.9); color:#222; }
+  .pdatos { font-size:.92rem; opacity:.9; margin-bottom:4px; }
+  .plink { display:inline-block; font-size:.92rem; margin:2px 0 4px; font-weight:700; }
+  .pnotas { white-space: pre-wrap; font-size:.9rem; opacity:.85; border-left:3px solid rgba(255,255,255,.3); padding-left:8px; margin-top:4px; }
+  .cabprod { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; }
+  .campo { display:block; margin-top:8px; }
+  .campo .etq { display:block; font-size:.82rem; opacity:.85; margin-bottom:3px; }
+  .campo input, .campo textarea { width:100%; border-radius:10px; border:2px solid transparent; padding:9px 10px; font: inherit; font-size:1rem; color:#222; background:#fff; }
+  .campo textarea { min-height:70px; resize: vertical; }
+  .campo.error input, .campo.error textarea { border-color:#ffcc40; }
+  .campo.error .etq { color:#ffcc40; font-weight:700; }
+  .filavarios { display:flex; gap:6px; }
+  .filavarios input { flex:1; }
+  .mini { border:0; border-radius:999px; padding:6px 12px; font-weight:700; background:#fff; color:var(--rojo); cursor:pointer; font-size:.85rem; }
+  .mini.peligro { background: rgba(255,255,255,.2); color:#fff; }
+  .quitar { border:0; background:none; color:#b3141f; font-weight:900; cursor:pointer; font-size:1rem; padding:0 2px; }
+  .boton.secundario { background: rgba(255,255,255,.2); color:#fff; margin-top:12px; padding:10px 18px; font-size:.95rem; }
   .confeti { position:fixed; top:-12px; width:10px; height:14px; pointer-events:none; animation: confeti 2.6s ease-in forwards; }
   @keyframes confeti { to { transform: translateY(110vh) rotate(720deg); } }
 </style>
@@ -79,15 +101,16 @@
     <div class="listas oculto" id="listas">
       <div class="caja">
         <h2 id="tituloSuLista">🎁 Su lista de deseos</h2>
-        <div id="suLista" class="texto-lista vacia">Cargando…</div>
+        <div id="suLista"><p class="vacia">Cargando…</p></div>
         <div id="suFecha" class="fecha"></div>
       </div>
       <div class="caja">
         <h2>✍️ Tu lista de deseos</h2>
-        <p style="font-size:.9rem; margin-bottom:10px">Escribe lo que te gustaría recibir. La verá todo el grupo (pero nadie sabrá quién te regala).</p>
-        <textarea id="miLista" maxlength="3000" placeholder="Por ejemplo: un libro de cocina, calcetines divertidos, talla M…"></textarea>
+        <p style="font-size:.9rem; margin-bottom:6px">Añade lo que te gustaría recibir. La verá todo el grupo (pero nadie sabrá quién te regala). Los campos con * son obligatorios.</p>
+        <div id="misProductos"></div>
+        <button class="boton secundario" id="anadir" type="button">＋ Añadir producto</button>
         <div class="fila">
-          <button class="boton" id="guardar" type="button">Guardar</button>
+          <button class="boton" id="guardar" type="button">Guardar lista</button>
           <span class="estado" id="estado"></span>
         </div>
       </div>
@@ -139,33 +162,180 @@
 
   const fechaCorta = iso => new Date(iso).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-  function pintarTexto(el, texto, vacio) {
-    el.textContent = texto && texto.trim() ? texto : vacio;
-    el.classList.toggle("vacia", !(texto && texto.trim()));
-    // enlaces clicables
-    if (texto && texto.trim()) {
-      el.innerHTML = el.innerHTML.replace(/(https?:\/\/[^\s<>"']+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+  // Formato de la lista: {"v":2,"productos":[{nombre,tallas[],colores[],precio,tienda,link,notas}]}
+  // Las listas antiguas (texto libre) se muestran como notas.
+  function leerLista(texto) {
+    if (!texto || !texto.trim()) return [];
+    try {
+      const j = JSON.parse(texto);
+      if (j && j.v === 2 && Array.isArray(j.productos)) return j.productos;
+    } catch (e) {}
+    return [{ nombre: "", tallas: [], colores: [], precio: "", tienda: "", link: "", notas: texto }];
+  }
+
+  const el = (tag, clase, texto) => {
+    const e = document.createElement(tag);
+    if (clase) e.className = clase;
+    if (texto !== undefined) e.textContent = texto;
+    return e;
+  };
+
+  const enlaceSeguro = url => /^https?:\/\//i.test((url || "").trim()) ? url.trim() : null;
+
+  function precioTexto(p) {
+    p = (p || "").trim();
+    return p && /^[\d.,\s]+$/.test(p) ? p + " €" : p;
+  }
+
+  // Pinta una lista de productos (solo lectura).
+  function pintarProductos(cont, productos, vacio) {
+    cont.innerHTML = "";
+    if (!productos.length) { cont.appendChild(el("p", "vacia", vacio)); return; }
+    productos.forEach(p => {
+      const c = el("div", "producto");
+      if (p.nombre) c.appendChild(el("div", "pnombre", p.nombre));
+      const chips = el("div", "chips");
+      (p.tallas || []).forEach(t => chips.appendChild(el("span", "chip", "Talla " + t)));
+      (p.colores || []).forEach(t => chips.appendChild(el("span", "chip color", t)));
+      if (chips.children.length) c.appendChild(chips);
+      const linea = [];
+      if (p.tienda) linea.push("🏬 " + p.tienda);
+      if (p.precio) linea.push("💶 " + precioTexto(p.precio));
+      if (linea.length) c.appendChild(el("div", "pdatos", linea.join("   ")));
+      const url = enlaceSeguro(p.link);
+      if (url) {
+        const a = el("a", "plink", "🔗 Ver producto");
+        a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
+        c.appendChild(a);
+      }
+      if (p.notas && p.notas.trim()) c.appendChild(el("div", "pnotas", p.notas));
+      cont.appendChild(c);
+    });
+  }
+
+  // ---- Editor de la lista propia ----
+
+  function campo(etiqueta, obligatorio) {
+    const l = el("label", "campo");
+    l.appendChild(el("span", "etq", etiqueta + (obligatorio ? " *" : "")));
+    return l;
+  }
+
+  // Campo de varios valores (tallas, colores): se escribe y se pulsa «Añadir» o Intro/coma.
+  function campoVarios(etiqueta, valores, ejemplo) {
+    const l = campo(etiqueta, true);
+    const chips = el("div", "chips editable");
+    const fila = el("div", "filavarios");
+    const input = el("input"); input.type = "text"; input.placeholder = ejemplo;
+    const boton = el("button", "mini", "Añadir"); boton.type = "button";
+    const lista = [...valores];
+    const pintar = () => {
+      chips.innerHTML = "";
+      lista.forEach((v, i) => {
+        const ch = el("span", "chip", v + " ");
+        const x = el("button", "quitar", "×"); x.type = "button"; x.setAttribute("aria-label", "Quitar " + v);
+        x.onclick = () => { lista.splice(i, 1); pintar(); };
+        ch.appendChild(x); chips.appendChild(ch);
+      });
+    };
+    const anadir = () => {
+      input.value.split(",").map(s => s.trim()).filter(Boolean).forEach(v => { if (!lista.includes(v)) lista.push(v); });
+      input.value = ""; pintar();
+    };
+    input.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); anadir(); } });
+    boton.onclick = anadir;
+    fila.append(input, boton);
+    l.append(chips, fila);
+    pintar();
+    l.valores = () => { anadir(); return [...lista]; };
+    return l;
+  }
+
+  function campoTexto(etiqueta, valor, obligatorio, opciones = {}) {
+    const l = campo(etiqueta, obligatorio);
+    const i = el(opciones.area ? "textarea" : "input");
+    if (!opciones.area) i.type = opciones.tipo || "text";
+    if (opciones.ejemplo) i.placeholder = opciones.ejemplo;
+    if (opciones.modo) i.inputMode = opciones.modo;
+    i.value = valor || "";
+    l.appendChild(i);
+    l.valor = () => i.value.trim();
+    return l;
+  }
+
+  function editorProducto(p = {}) {
+    const c = el("div", "producto editando");
+    const cab = el("div", "cabprod");
+    cab.appendChild(el("strong", null, "Producto"));
+    const quitar = el("button", "mini peligro", "Quitar"); quitar.type = "button";
+    quitar.onclick = () => c.remove();
+    cab.appendChild(quitar);
+    const nombre = campoTexto("Nombre", p.nombre, true, { ejemplo: "Jersey de lana" });
+    const tallas = campoVarios("Tallas", p.tallas || [], "M, L…");
+    const colores = campoVarios("Colores", p.colores || [], "Azul, Gris…");
+    const tienda = campoTexto("Tienda", p.tienda, true, { ejemplo: "Zara, Amazon…" });
+    const precio = campoTexto("Precio (opcional)", p.precio, false, { ejemplo: "25", modo: "decimal" });
+    const link = campoTexto("Link del producto (opcional)", p.link, false, { tipo: "url", ejemplo: "https://…" });
+    const notas = campoTexto("Notas (opcional)", p.notas, false, { area: true, ejemplo: "Cualquier detalle que ayude" });
+    c.append(cab, nombre, tallas, colores, tienda, precio, link, notas);
+    c.leer = () => ({
+      nombre: nombre.valor(), tallas: tallas.valores(), colores: colores.valores(),
+      tienda: tienda.valor(), precio: precio.valor(), link: link.valor(), notas: notas.valor()
+    });
+    c.marcar = errores => {
+      nombre.classList.toggle("error", errores.includes("nombre"));
+      tallas.classList.toggle("error", errores.includes("tallas"));
+      colores.classList.toggle("error", errores.includes("colores"));
+      tienda.classList.toggle("error", errores.includes("tienda"));
+    };
+    return c;
+  }
+
+  function faltan(p) {
+    const f = [];
+    if (!p.nombre) f.push("nombre");
+    if (!p.tallas.length) f.push("tallas");
+    if (!p.colores.length) f.push("colores");
+    if (!p.tienda) f.push("tienda");
+    return f;
+  }
+
+  let notasAntiguas = "";
+
+  function cargarEditor(productos) {
+    const cont = $("misProductos");
+    cont.innerHTML = "";
+    notasAntiguas = "";
+    productos.forEach(p => {
+      if (!p.nombre && !p.tienda && p.notas) { notasAntiguas = p.notas; return; }  // lista antigua de texto
+      cont.appendChild(editorProducto(p));
+    });
+    if (notasAntiguas) {
+      const aviso = el("p", "vacia", "Tu lista anterior era texto libre: pásala a productos. Texto anterior: " + notasAntiguas);
+      cont.appendChild(aviso);
     }
+    if (!cont.querySelector(".producto")) cont.appendChild(editorProducto());
   }
 
   async function cargarListas(d) {
     let filas;
     try { filas = await rpc("ai_leer", { p_sorteo: d.s }); }
-    catch (e) { $("suLista").textContent = "No se han podido cargar las listas. Vuelve a abrir el enlace más tarde."; return; }
+    catch (e) { $("suLista").innerHTML = ""; $("suLista").appendChild(el("p", "vacia", "No se han podido cargar las listas. Vuelve a abrir el enlace más tarde.")); return; }
     const suya = filas.find(f => f.persona === d.a);
     const mia = filas.find(f => f.persona === d.i);
     $("tituloSuLista").textContent = `🎁 Lista de deseos de ${d.r}`;
-    pintarTexto($("suLista"), suya && suya.lista, `${d.r} aún no ha escrito su lista. Vuelve a abrir este enlace más adelante.`);
+    pintarProductos($("suLista"), leerLista(suya && suya.lista), `${d.r} aún no ha escrito su lista. Vuelve a abrir este enlace más adelante.`);
     $("suFecha").textContent = suya && suya.actualizado ? "Actualizada el " + fechaCorta(suya.actualizado) : "";
-    if (mia && document.activeElement !== $("miLista")) $("miLista").value = mia.lista || "";
+    cargarEditor(leerLista(mia && mia.lista));
     const otros = $("otros");
     otros.innerHTML = "";
     filas.filter(f => f.persona !== d.a && f.persona !== d.i).forEach(f => {
-      const div = document.createElement("div"); div.className = "otro";
-      const n = document.createElement("strong"); n.textContent = f.nombre;
-      const t = document.createElement("div"); t.className = "texto-lista";
-      pintarTexto(t, f.lista, "Aún no ha escrito nada.");
-      div.append(n, t); otros.appendChild(div);
+      const div = el("div", "otro");
+      div.appendChild(el("strong", null, f.nombre));
+      const t = el("div");
+      pintarProductos(t, leerLista(f.lista), "Aún no ha escrito nada.");
+      div.appendChild(t);
+      otros.appendChild(div);
     });
     if (!otros.children.length) $("cajaOtros").classList.add("oculto");
   }
@@ -175,12 +345,33 @@
     $("listas").classList.remove("oculto");
     document.body.classList.add("largo");
     cargarListas(d);
+    $("anadir").addEventListener("click", () => {
+      const nuevo = editorProducto();
+      $("misProductos").appendChild(nuevo);
+      nuevo.querySelector("input").focus();
+    });
     $("guardar").addEventListener("click", async () => {
+      const editores = [...$("misProductos").querySelectorAll(".producto.editando")];
+      const productos = [];
+      let incompletos = 0;
+      editores.forEach(ed => {
+        const p = ed.leer();
+        const vacio = !p.nombre && !p.tallas.length && !p.colores.length && !p.tienda && !p.precio && !p.link && !p.notas;
+        if (vacio) { ed.marcar([]); return; }      // los productos en blanco se ignoran
+        const f = faltan(p);
+        ed.marcar(f);
+        if (f.length) incompletos++; else productos.push(p);
+      });
+      if (incompletos) {
+        $("estado").textContent = "Completa los campos marcados en rojo (nombre, al menos una talla, un color y la tienda).";
+        return;
+      }
       $("guardar").disabled = true;
       $("estado").textContent = "Guardando…";
       try {
-        await rpc("ai_guardar", { p_sorteo: d.s, p_persona: d.i, p_clave: d.t, p_lista: $("miLista").value });
-        $("estado").textContent = "Guardada ✓";
+        const texto = productos.length ? JSON.stringify({ v: 2, productos }) : "";
+        await rpc("ai_guardar", { p_sorteo: d.s, p_persona: d.i, p_clave: d.t, p_lista: texto });
+        $("estado").textContent = `Guardada ✓ (${productos.length} producto${productos.length === 1 ? "" : "s"})`;
       } catch (e) {
         $("estado").textContent = "No se ha podido guardar. Inténtalo otra vez.";
       }
