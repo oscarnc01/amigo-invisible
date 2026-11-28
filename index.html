@@ -77,6 +77,13 @@
   .mini.peligro { background: rgba(255,255,255,.2); color:#fff; }
   .quitar { border:0; background:none; color:#b3141f; font-weight:900; cursor:pointer; font-size:1rem; padding:0 2px; }
   .boton.secundario { background: rgba(255,255,255,.2); color:#fff; margin-top:12px; padding:10px 18px; font-size:.95rem; }
+  .evento { display:flex; gap:10px; padding:8px 0; border-top:1px solid rgba(255,255,255,.15); font-size:.92rem; }
+  .evento:first-child { border-top:0; }
+  .evento small { display:block; opacity:.75; font-family: ui-monospace, Menlo, monospace; font-size:.78rem; }
+  .regresumen { font-weight:700; margin-bottom:6px; }
+  .huella { white-space:nowrap; font-weight:600; }
+  #registro { margin-top:8px; }
+  .registro summary { font-weight:700; cursor:pointer; }
   .confeti { position:fixed; top:-12px; width:10px; height:14px; pointer-events:none; animation: confeti 2.6s ease-in forwards; }
   @keyframes confeti { to { transform: translateY(110vh) rotate(720deg); } }
 </style>
@@ -92,12 +99,23 @@
     <p class="pie" id="noEres"></p>
   </section>
 
+  <section id="caducado" class="oculto">
+    <div class="regalo" style="animation:none">🔁</div>
+    <h1>Este enlace ya no vale</h1>
+    <p id="caducadoTexto"></p>
+    <div class="caja registro" style="margin-top:20px; text-align:left"><h2>📋 Registro del sorteo</h2><div id="registroCaducado"></div></div>
+  </section>
+
   <section id="resultado" class="oculto">
     <div class="tarjeta">
       <p id="teToca">Te ha tocado regalar a…</p>
       <div class="nombre" id="nombre"></div>
       <div class="datos" id="datos"></div>
     </div>
+    <details class="caja registro oculto" id="cajaRegistro" style="margin-top:14px; text-align:left">
+      <summary id="resumenRegistro">📋 Registro del sorteo</summary>
+      <div id="registro"></div>
+    </details>
     <div class="listas oculto" id="listas">
       <div class="caja">
         <h2 id="tituloSuLista">🎁 Su lista de deseos</h2>
@@ -132,7 +150,7 @@
 <script>
 (() => {
   const $ = id => document.getElementById(id);
-  const mostrar = id => ["inicio", "resultado", "error"].forEach(s => $(s).classList.toggle("oculto", s !== id));
+  const mostrar = id => ["inicio", "resultado", "error", "caducado"].forEach(s => $(s).classList.toggle("oculto", s !== id));
 
   // Nieve
   for (let i = 0; i < 26; i++) {
@@ -379,6 +397,63 @@
     });
   }
 
+  // ---- Registro del sorteo (lo anota el servidor; nadie puede borrarlo ni cambiarlo) ----
+
+  const fechaLarga = iso => new Date(iso).toLocaleString("es-ES", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const huellaBonita = h => (h || "").match(/.{1,4}/g)?.join("-") || "—";
+
+  function resumenRegistro(eventos) {
+    const n = eventos.filter(e => e.tipo === "sorteo").length;
+    const d = eventos.length - n;
+    if (n === 1 && d === 0) return "✅ Se ha sorteado una sola vez";
+    let t = `🔁 Se ha sorteado ${n} ${n === 1 ? "vez" : "veces"}`;
+    if (d) t += ` y se ha deshecho ${d} ${d === 1 ? "vez" : "veces"}`;
+    return t;
+  }
+
+  function pintarRegistro(cont, eventos, conResumen) {
+    cont.innerHTML = "";
+    if (conResumen) cont.appendChild(el("p", "regresumen", resumenRegistro(eventos)));
+    eventos.forEach(e => {
+      const fila = el("div", "evento");
+      fila.appendChild(el("span", null, e.tipo === "sorteo" ? "✨" : "↩️"));
+      const txt = el("div");
+      txt.appendChild(el("strong", null, e.tipo === "sorteo" ? `Sorteo nº ${e.intento}` : "Sorteo deshecho"));
+      txt.appendChild(el("div", null, fechaLarga(e.hora)));
+      if (e.tipo === "sorteo") {
+        const sm = el("small", null, `${e.personas} participantes · huella `);
+        sm.appendChild(el("b", "huella", huellaBonita(e.huella)));
+        txt.appendChild(sm);
+      }
+      fila.appendChild(txt);
+      cont.appendChild(fila);
+    });
+    cont.appendChild(el("p", "fecha", "Lo anota el servidor con su propia hora y no se puede borrar ni modificar. Todos los participantes ven este mismo registro. La huella cambia si cambia quién regala a quién, pero no deja adivinar nada."));
+  }
+
+  // Devuelve true si el enlace es de un sorteo que luego se repitió o se deshizo.
+  async function comprobarRegistro(d) {
+    if (!d.s) return false;
+    let eventos;
+    try { eventos = await rpc("ai_historial", { p_sorteo: d.s }); } catch (e) { return false; }
+    if (!eventos || !eventos.length) return false;
+    const sorteos = eventos.filter(e => e.tipo === "sorteo");
+    const ultimo = sorteos.length ? sorteos[sorteos.length - 1].intento : 0;
+    const deshecho = eventos[eventos.length - 1].tipo === "deshecho";
+    const k = parseInt(d.k || "0", 10);
+    if (k && (k < ultimo || deshecho)) {
+      $("caducadoTexto").textContent = deshecho
+        ? `Este enlace es del sorteo nº ${k}, pero después el sorteo se deshizo. Cuando se vuelva a sortear te llegará un enlace nuevo.`
+        : `Este enlace es del sorteo nº ${k}, pero el sorteo se repitió (ahora vale el nº ${ultimo}). Pide a quien organiza tu enlace nuevo.`;
+      pintarRegistro($("registroCaducado"), eventos, true);
+      return true;
+    }
+    $("resumenRegistro").textContent = "📋 Registro del sorteo · " + resumenRegistro(eventos).replace(/^\S+\s/, "");
+    pintarRegistro($("registro"), eventos, false);
+    $("cajaRegistro").classList.remove("oculto");
+    return false;
+  }
+
   function b64url(s) {
     s = s.replace(/-/g, "+").replace(/_/g, "/");
     while (s.length % 4) s += "=";
@@ -422,6 +497,7 @@
     const datos = $("datos");
     if (d.p) { const x = document.createElement("div"); x.textContent = "💶 Presupuesto: " + d.p; datos.appendChild(x); }
     if (d.f) { const x = document.createElement("div"); x.textContent = "📅 Entrega: " + d.f; datos.appendChild(x); }
+    if (await comprobarRegistro(d)) { mostrar("caducado"); return; }
     mostrar("inicio");
 
     let abierto = false;
