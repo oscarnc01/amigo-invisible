@@ -103,7 +103,7 @@
     <div class="regalo" style="animation:none">🔁</div>
     <h1>Este enlace ya no vale</h1>
     <p id="caducadoTexto"></p>
-    <div class="caja registro" style="margin-top:20px; text-align:left"><h2>📋 Registro del sorteo</h2><div id="registroCaducado"></div></div>
+    <div class="caja registro" id="cajaCaducado" style="margin-top:20px; text-align:left"><h2>📋 Registro del sorteo</h2><div id="registroCaducado"></div></div>
   </section>
 
   <section id="resultado" class="oculto">
@@ -436,13 +436,26 @@
     if (!d.s) return false;
     let eventos;
     try { eventos = await rpc("ai_historial", { p_sorteo: d.s }); } catch (e) { return false; }
-    if (!eventos || !eventos.length) return false;
+    if (!eventos || !eventos.length) {
+      // Un sorteo dado de alta siempre tiene participantes en el servidor: si no queda ninguno, se ha borrado.
+      let filas;
+      try { filas = await rpc("ai_leer", { p_sorteo: d.s }); } catch (e) { return false; }
+      if (Array.isArray(filas) && filas.length === 0) {
+        $("caducadoTexto").textContent = "Este sorteo se ha borrado, así que este enlace ya no vale. Si se vuelve a sortear te llegará un enlace nuevo.";
+        $("cajaCaducado").classList.add("oculto");
+        return true;
+      }
+      return false;
+    }
     const sorteos = eventos.filter(e => e.tipo === "sorteo");
     const ultimo = sorteos.length ? sorteos[sorteos.length - 1].intento : 0;
     const deshecho = eventos[eventos.length - 1].tipo === "deshecho";
     const k = parseInt(d.k || "0", 10);
-    if (k && (k < ultimo || deshecho)) {
-      $("caducadoTexto").textContent = deshecho
+    const anulado = k ? (k < ultimo || deshecho) : true;   // sin nº: el enlace es de antes del registro
+    if (anulado) {
+      $("caducadoTexto").textContent = !k
+        ? "Este enlace es de un sorteo hecho antes de que existiera el registro, y después se ha repetido o deshecho. Ya no vale: pide a quien organiza tu enlace nuevo."
+        : deshecho
         ? `Este enlace es del sorteo nº ${k}, pero después el sorteo se deshizo. Cuando se vuelva a sortear te llegará un enlace nuevo.`
         : `Este enlace es del sorteo nº ${k}, pero el sorteo se repitió (ahora vale el nº ${ultimo}). Pide a quien organiza tu enlace nuevo.`;
       pintarRegistro($("registroCaducado"), eventos, true);
