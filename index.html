@@ -97,6 +97,7 @@
     <div class="regalo" id="regalo" role="button" aria-label="Abrir el regalo">🎁</div>
     <p><strong>Toca el regalo</strong> para descubrir a quién te ha tocado.<br>Asegúrate de que nadie mira la pantalla 🤫</p>
     <p class="pie" id="noEres"></p>
+    <p class="pie oculto" id="enApp"><a id="abrirApp" href="#">📱 ¿Tienes la app Amigo Invisible? Ábrelo en la app</a></p>
   </section>
 
   <section id="caducado" class="oculto">
@@ -511,6 +512,10 @@
     if (d.p) { const x = document.createElement("div"); x.textContent = "💶 Presupuesto: " + d.p; datos.appendChild(x); }
     if (d.f) { const x = document.createElement("div"); x.textContent = "📅 Entrega: " + d.f; datos.appendChild(x); }
     if (await comprobarRegistro(d)) { mostrar("caducado"); return; }
+    if (/iPhone|iPad|iPod/.test(navigator.userAgent)) {
+      $("abrirApp").href = "amigoinvisible://abrir#" + location.hash.slice(1);
+      $("enApp").classList.remove("oculto");
+    }
     mostrar("inicio");
 
     let abierto = false;
