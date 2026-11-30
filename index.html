@@ -199,7 +199,18 @@
     return e;
   };
 
-  const enlaceSeguro = url => /^https?:\/\//i.test((url || "").trim()) ? url.trim() : null;
+  // Acepta también «www.tienda.com/…» o «tienda.com/…» (se añade https://). Solo enlaces web.
+  function enlaceSeguro(url) {
+    let l = (url || "").trim();
+    const m = l.match(/https?:\/\/\S+/i);
+    if (m) l = m[0];
+    if (!l || /\s/.test(l)) return null;
+    if (!/^https?:\/\//i.test(l)) {
+      if (!l.includes(".") || l.includes(":")) return null;
+      l = "https://" + l;
+    }
+    try { const u = new URL(l); return /^https?:$/.test(u.protocol) && u.hostname ? u.href : null; } catch (e) { return null; }
+  }
 
   function precioTexto(p) {
     p = (p || "").trim();
