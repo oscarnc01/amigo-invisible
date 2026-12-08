@@ -181,7 +181,7 @@
 
   const fechaCorta = iso => new Date(iso).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-  // Formato de la lista: {"v":2,"productos":[{nombre,modelo,tallas[],colores[],precio,tienda,link,notas}]}
+  // Formato de la lista: {"v":2,"productos":[{nombre,marca,modelo,tallas[],colores[],precio,tienda,link,notas}]}
   // Las listas antiguas (texto libre) se muestran como notas.
   function leerLista(texto) {
     if (!texto || !texto.trim()) return [];
@@ -224,7 +224,8 @@
     productos.forEach(p => {
       const c = el("div", "producto");
       if (p.nombre) c.appendChild(el("div", "pnombre", p.nombre));
-      if (p.modelo && p.modelo !== SIN_MODELO) c.appendChild(el("div", "pdatos", "🏷️ " + p.modelo));
+      const marcaModelo = [p.marca, p.modelo !== SIN_MODELO && p.modelo].filter(Boolean).join(" · ");
+      if (marcaModelo) c.appendChild(el("div", "pdatos", "🏷️ " + marcaModelo));
       const chips = el("div", "chips");
       (p.tallas || []).forEach(t => chips.appendChild(el("span", "chip", "Talla " + t)));
       (p.colores || []).forEach(t => chips.appendChild(el("span", "chip color", t)));
@@ -316,6 +317,7 @@
     quitar.onclick = () => c.remove();
     cab.appendChild(quitar);
     const nombre = campoTexto("Nombre", p.nombre, true, { ejemplo: "Jersey de lana" });
+    const marca = campoTexto("Marca (opcional)", p.marca, false, { ejemplo: "Sony, Levi's…" });
     const modelo = campoModelo(p.modelo);
     const tallas = campoVarios("Tallas", p.tallas || [], "M, L…");
     const colores = campoVarios("Colores", p.colores || [], "Azul, Gris…");
@@ -323,9 +325,9 @@
     const precio = campoTexto("Precio (opcional)", p.precio, false, { ejemplo: "25", modo: "decimal" });
     const link = campoTexto("Link del producto (opcional)", p.link, false, { tipo: "url", ejemplo: "https://…" });
     const notas = campoTexto("Notas (opcional)", p.notas, false, { area: true, ejemplo: "Cualquier detalle que ayude" });
-    c.append(cab, nombre, modelo, tallas, colores, tienda, precio, link, notas);
+    c.append(cab, nombre, marca, modelo, tallas, colores, tienda, precio, link, notas);
     c.leer = () => ({
-      nombre: nombre.valor(), modelo: modelo.valor(), tallas: tallas.valores(), colores: colores.valores(),
+      nombre: nombre.valor(), marca: marca.valor(), modelo: modelo.valor(), tallas: tallas.valores(), colores: colores.valores(),
       tienda: tienda.valor(), precio: precio.valor(), link: link.valor(), notas: notas.valor()
     });
     c.marcar = errores => {
@@ -404,7 +406,7 @@
       let incompletos = 0;
       editores.forEach(ed => {
         const p = ed.leer();
-        const vacio = !p.nombre && !p.modelo && !p.tallas.length && !p.colores.length && !p.tienda && !p.precio && !p.link && !p.notas;
+        const vacio = !p.nombre && !p.marca && !p.modelo && !p.tallas.length && !p.colores.length && !p.tienda && !p.precio && !p.link && !p.notas;
         if (vacio) { ed.marcar([]); return; }      // los productos en blanco se ignoran
         const f = faltan(p);
         ed.marcar(f);
