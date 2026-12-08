@@ -181,7 +181,7 @@
 
   const fechaCorta = iso => new Date(iso).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-  // Formato de la lista: {"v":2,"productos":[{nombre,tallas[],colores[],precio,tienda,link,notas}]}
+  // Formato de la lista: {"v":2,"productos":[{nombre,modelo,tallas[],colores[],precio,tienda,link,notas}]}
   // Las listas antiguas (texto libre) se muestran como notas.
   function leerLista(texto) {
     if (!texto || !texto.trim()) return [];
@@ -224,6 +224,7 @@
     productos.forEach(p => {
       const c = el("div", "producto");
       if (p.nombre) c.appendChild(el("div", "pnombre", p.nombre));
+      if (p.modelo && p.modelo !== SIN_MODELO) c.appendChild(el("div", "pdatos", "🏷️ " + p.modelo));
       const chips = el("div", "chips");
       (p.tallas || []).forEach(t => chips.appendChild(el("span", "chip", "Talla " + t)));
       (p.colores || []).forEach(t => chips.appendChild(el("span", "chip color", t)));
@@ -293,6 +294,20 @@
     return l;
   }
 
+  const SIN_MODELO = "Sin modelo";
+
+  // Modelo: obligatorio, con un botón para decir que no tiene.
+  function campoModelo(valor) {
+    const l = campoTexto("Modelo", valor, true, { ejemplo: "Referencia o versión" });
+    const input = l.querySelector("input");
+    const fila = el("div", "filavarios");
+    const boton = el("button", "mini", SIN_MODELO); boton.type = "button";
+    boton.onclick = () => { input.value = input.value.trim() === SIN_MODELO ? "" : SIN_MODELO; };
+    fila.append(input, boton);
+    l.appendChild(fila);
+    return l;
+  }
+
   function editorProducto(p = {}) {
     const c = el("div", "producto editando");
     const cab = el("div", "cabprod");
@@ -301,19 +316,21 @@
     quitar.onclick = () => c.remove();
     cab.appendChild(quitar);
     const nombre = campoTexto("Nombre", p.nombre, true, { ejemplo: "Jersey de lana" });
+    const modelo = campoModelo(p.modelo);
     const tallas = campoVarios("Tallas", p.tallas || [], "M, L…");
     const colores = campoVarios("Colores", p.colores || [], "Azul, Gris…");
     const tienda = campoTexto("Tienda", p.tienda, true, { ejemplo: "Zara, Amazon…" });
     const precio = campoTexto("Precio (opcional)", p.precio, false, { ejemplo: "25", modo: "decimal" });
     const link = campoTexto("Link del producto (opcional)", p.link, false, { tipo: "url", ejemplo: "https://…" });
     const notas = campoTexto("Notas (opcional)", p.notas, false, { area: true, ejemplo: "Cualquier detalle que ayude" });
-    c.append(cab, nombre, tallas, colores, tienda, precio, link, notas);
+    c.append(cab, nombre, modelo, tallas, colores, tienda, precio, link, notas);
     c.leer = () => ({
-      nombre: nombre.valor(), tallas: tallas.valores(), colores: colores.valores(),
+      nombre: nombre.valor(), modelo: modelo.valor(), tallas: tallas.valores(), colores: colores.valores(),
       tienda: tienda.valor(), precio: precio.valor(), link: link.valor(), notas: notas.valor()
     });
     c.marcar = errores => {
       nombre.classList.toggle("error", errores.includes("nombre"));
+      modelo.classList.toggle("error", errores.includes("modelo"));
       tallas.classList.toggle("error", errores.includes("tallas"));
       colores.classList.toggle("error", errores.includes("colores"));
       tienda.classList.toggle("error", errores.includes("tienda"));
@@ -324,6 +341,7 @@
   function faltan(p) {
     const f = [];
     if (!p.nombre) f.push("nombre");
+    if (!p.modelo) f.push("modelo");
     if (!p.tallas.length) f.push("tallas");
     if (!p.colores.length) f.push("colores");
     if (!p.tienda) f.push("tienda");
@@ -386,14 +404,14 @@
       let incompletos = 0;
       editores.forEach(ed => {
         const p = ed.leer();
-        const vacio = !p.nombre && !p.tallas.length && !p.colores.length && !p.tienda && !p.precio && !p.link && !p.notas;
+        const vacio = !p.nombre && !p.modelo && !p.tallas.length && !p.colores.length && !p.tienda && !p.precio && !p.link && !p.notas;
         if (vacio) { ed.marcar([]); return; }      // los productos en blanco se ignoran
         const f = faltan(p);
         ed.marcar(f);
         if (f.length) incompletos++; else productos.push(p);
       });
       if (incompletos) {
-        $("estado").textContent = "Completa los campos marcados en rojo (nombre, al menos una talla, un color y la tienda).";
+        $("estado").textContent = "Completa los campos marcados en rojo (nombre, modelo o «Sin modelo», al menos una talla, un color y la tienda).";
         return;
       }
       $("guardar").disabled = true;
